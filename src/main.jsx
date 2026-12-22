@@ -3023,7 +3023,11 @@ async function excluirAtendimento(id) {
     async function imprimirPedido(item, baixar=false) {
       const cliente=empresas.find(e=>String(e.id)===String(item.empresa_id))||{}
       const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
-      const data=item.criado_em?dataBR(item.criado_em):dataBR(new Date())
+      const agora = new Date()
+      const data=item.criado_em?dataBR(item.criado_em):dataBR(agora)
+      const numeroArquivo = String(item.numero_os||'sem_numero').replace(/[^a-z0-9_-]/gi,'_')
+      const dataArquivo = agora.toLocaleString('sv-SE', {timeZone:'America/Sao_Paulo'}).replace(' ','_').replace(/:/g,'-')
+      const nomeArquivo = `OS_${numeroArquivo}_Central_Truck_${dataArquivo}`
       const nome=cliente.nome_fantasia||cliente.razao_social||cliente.nome||'Cliente cadastrado'
       let logo=new URL(LOGO,window.location.href).href
       let dimensoesLogo
@@ -3059,7 +3063,7 @@ async function excluirAtendimento(id) {
       }).join('')
       const somaCompleta=linhas.length>0&&pecasAtualizadas.every(p=>p.valor!==null)
       const valorOS=Number(item.valor)||0
-      const html=`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Pedido de Venda - OS ${esc(item.numero_os)}</title><style>
+      const html=`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><title>${esc(nomeArquivo)}</title><style>
       @page{size:A4;margin:10mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#171717;font-size:10px;line-height:1.35}
       .marca-dagua{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:${tamanhoMarca}mm;height:${tamanhoMarca}mm;max-width:70vw;object-fit:contain;opacity:${opacidadeMarca};pointer-events:none}
       .marca-dagua-texto{display:grid;place-items:center;text-align:center;font-size:30px;font-weight:700;color:#33423e}
@@ -3211,8 +3215,9 @@ async function excluirAtendimento(id) {
           doc.line(119,y,194,y)
           texto('Responsavel Central Truck',margem,y+5,8)
           texto('Cliente / Responsavel',119,y+5,8)
-          doc.save('Pedido_OS_'+String(item.numero_os||'sem_numero').replace(/[^a-z0-9_-]/gi,'_')+'.pdf')
-          setMensagem('PDF gerado com os dados da OS.')
+          const nomePdf = nomeArquivo + '.pdf'
+          doc.save(nomePdf)
+          setMensagem('PDF gerado: ' + nomePdf)
         }catch(e){console.error(e);setMensagem('Erro ao baixar PDF: '+(e.message||e))}
         return
       }
