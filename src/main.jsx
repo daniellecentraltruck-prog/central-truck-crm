@@ -3295,9 +3295,7 @@ async function excluirAtendimento(id) {
                 <div><strong>Serviços</strong><p style={{whiteSpace:"pre-wrap"}}>{item.servicos||'—'}</p></div>
                 <div><strong>Peças e produtos</strong><p style={{whiteSpace:"pre-wrap"}}>{item.pecas||'—'}</p></div>
                 <div><strong>Produto</strong><p>{item.produto||'—'}</p></div>
-                <div><strong>Valor dos produtos</strong><p>{dinheiro(totalProdutosOS(item))}</p></div>
                 <div><strong>Valor adicional</strong><p>{dinheiro(item.valor)}</p></div>
-                <div><strong>Total do pedido</strong><p><strong>{dinheiro(totalPedidoOS(item))}</strong></p></div>
                 <div><strong>Pagamento</strong><p>{item.forma_pagamento||'—'}</p></div>
                 {mostrarCustos&&<div><strong>Custo total (interno)</strong><p>{dinheiro(custoTotalOS(item).total)}</p>{custoTotalOS(item).naoIdentificados.length>0&&<small style={{color:"#e8b978"}}>Parcial: {custoTotalOS(item).naoIdentificados.length} item(ns) sem custo identificado</small>}</div>}
               </div>
