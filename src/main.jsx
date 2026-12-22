@@ -3026,18 +3026,24 @@ async function excluirAtendimento(id) {
       const data=item.criado_em?dataBR(item.criado_em):dataBR(new Date())
       const nome=cliente.nome_fantasia||cliente.razao_social||cliente.nome||'Cliente cadastrado'
       let logo=new URL(LOGO,window.location.href).href
+      let dimensoesLogo
+      const tamanhoMarca = 112
+      const opacidadeMarca = 0.10
       try {
         const imagem=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=logo})
         const canvas=document.createElement('canvas')
         canvas.width=imagem.naturalWidth;canvas.height=imagem.naturalHeight
         const ctx=canvas.getContext('2d');ctx.drawImage(imagem,0,0)
         const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
+        const limiteFundo = baixar ? 45 : 38
         for(let k=0;k<pixels.data.length;k+=4){
           const brilho=Math.max(pixels.data[k],pixels.data[k+1],pixels.data[k+2])
-          if(brilho<38)pixels.data[k+3]=0
-          else if(brilho<78)pixels.data[k+3]=Math.round(255*(brilho-38)/40)
+          if(brilho<limiteFundo)pixels.data[k+3]=0
+          else if(brilho<limiteFundo+40)pixels.data[k+3]=Math.round(255*(brilho-limiteFundo)/40)
         }
-        ctx.putImageData(pixels,0,0);logo=canvas.toDataURL('image/png')
+        ctx.putImageData(pixels,0,0)
+        logo=canvas.toDataURL('image/png')
+        dimensoesLogo = { largura: canvas.width, altura: canvas.height }
       } catch(e){console.warn('Logo original mantida',e)}
       const moeda=n=>dinheiro(Number(n)||0)
       const campo=(titulo,valor)=>'<div class="campo"><small>'+esc(titulo)+'</small><strong>'+esc(valor||'—')+'</strong></div>'
@@ -3054,6 +3060,9 @@ async function excluirAtendimento(id) {
       const valorOS=Number(item.valor)||0
       const html=`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Pedido de Venda - OS ${esc(item.numero_os)}</title><style>
       @page{size:A4;margin:10mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#171717;font-size:10px;line-height:1.35}
+      .marca-dagua{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:${tamanhoMarca}mm;height:${tamanhoMarca}mm;max-width:70vw;object-fit:contain;opacity:${opacidadeMarca};pointer-events:none}
+      .marca-dagua-texto{display:grid;place-items:center;text-align:center;font-size:30px;font-weight:700;color:#33423e}
+      .pedido-conteudo{position:relative;z-index:1}
       header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:15px 19px;background:#111;color:#fff;border:0;border-radius:3px;min-height:105px}
       header img{width:180px;height:77px;object-fit:contain;object-position:center;filter:grayscale(1) brightness(0) invert(1);flex-shrink:0}
       header .empresa{text-align:right;flex:1;border-left:1px solid #999;padding-left:16px}
@@ -3071,6 +3080,10 @@ async function excluirAtendimento(id) {
       .acoes{margin:12px 0;display:flex;gap:8px}.acoes button{padding:10px 16px;background:#222;color:white;border:0;border-radius:5px;cursor:pointer}
       @media print{.acoes{display:none!important}body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}header,h3,th{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}tr,section{break-inside:avoid}header{break-inside:avoid}}
       </style></head><body>
+      ${dimensoesLogo
+        ? '<img class="marca-dagua" src="' + esc(logo) + '" alt="" aria-hidden="true">'
+        : '<div class="marca-dagua marca-dagua-texto" aria-hidden="true">CENTRAL TRUCK SERVICE</div>'}
+      <div class="pedido-conteudo">
       <div class="acoes"><button onclick="window.print()">Salvar PDF / Imprimir</button><span style="font:12px Arial;color:#444;margin-left:12px">Na impressão, escolha Destino: Salvar como PDF.</span></div>
       <header><img src="${esc(logo)}" alt="Logo Central Truck"><div class="empresa"><b>CENTRAL TRUCK SERVICE</b><p>Oficina especializada em linha diesel</p><p>Contagem - MG</p><p>WhatsApp: (31) 97525-5079</p></div></header>
       <h1>PEDIDO DE VENDA</h1><h2>Ordem de Serviço nº ${esc(item.numero_os)} | Emissão: ${esc(data)}</h2>
@@ -3091,11 +3104,11 @@ async function excluirAtendimento(id) {
       ${valorOS>0?campo('Valor adicional informado na OS (serviços/outros)',moeda(valorOS)):''}
       </div>
       <footer><div>Responsável Central Truck</div><div>Cliente / Responsável</div></footer>
-      </body></html>`
+      </div></body></html>`
       if(baixar){
         try{
           const {jsPDF}=await import('jspdf')
-          const doc=new jsPDF({unit:'mm',format:'a4'})
+          const doc=new jsPDF({unit:'mm',format:'a4',compress:true})
           const pageW=210, margem=16, largura=178
           let y=19
           const texto=(valor,x,yy,tamanho=10,negrito=false)=>{
@@ -3104,8 +3117,34 @@ async function excluirAtendimento(id) {
             doc.setTextColor(35,43,48)
             doc.text(String(valor??''),x,yy)
           }
+          function desenharMarcaDagua() {
+            const larguraPagina = doc.internal.pageSize.getWidth()
+            const alturaPagina = doc.internal.pageSize.getHeight()
+            doc.saveGraphicsState()
+            try {
+              doc.setGState(new doc.GState({ opacity: opacidadeMarca }))
+              if (dimensoesLogo) {
+                const escala = tamanhoMarca / Math.max(dimensoesLogo.largura, dimensoesLogo.altura)
+                const w = dimensoesLogo.largura * escala
+                const h = dimensoesLogo.altura * escala
+                doc.addImage(logo,'PNG',(larguraPagina-w)/2,(alturaPagina-h)/2,w,h,'logo-central-truck')
+              } else {
+                doc.setFont('helvetica','bold')
+                doc.setFontSize(27)
+                doc.setTextColor(51,66,62)
+                doc.text('CENTRAL TRUCK SERVICE',larguraPagina/2,alturaPagina/2,{align:'center'})
+              }
+            } finally {
+              doc.restoreGraphicsState()
+            }
+          }
+          desenharMarcaDagua()
           const novaPagina=(altura=8)=>{
-            if(y+altura>278){doc.addPage();y=20}
+            if(y+altura>278){
+              doc.addPage()
+              desenharMarcaDagua()
+              y=20
+            }
           }
           const linha=(rotulo,valor)=>{
             novaPagina(12)
@@ -3115,32 +3154,12 @@ async function excluirAtendimento(id) {
             partes.forEach(parte=>{novaPagina(6);texto(parte,margem,y,10);y+=5})
             y+=4
           }
-          // Cabecalho discreto, com a marca original em fundo transparente.
-          try {
-            const logo=await new Promise((resolve,reject)=>{
-              const img=new Image()
-              img.onload=()=>resolve(img)
-              img.onerror=reject
-              img.src=LOGO
-            })
-            const canvas=document.createElement('canvas')
-            canvas.width=logo.naturalWidth
-            canvas.height=logo.naturalHeight
-            const ctx=canvas.getContext('2d')
-            ctx.drawImage(logo,0,0)
-            const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
-            for(let k=0;k<pixels.data.length;k+=4){
-              const r=pixels.data[k],g=pixels.data[k+1],b=pixels.data[k+2]
-              const brilho=Math.max(r,g,b)
-              // Remove somente o fundo preto e suaviza as bordas.
-              if(brilho<45)pixels.data[k+3]=0
-              else if(brilho<85)pixels.data[k+3]=Math.round(255*(brilho-45)/40)
-            }
-            ctx.putImageData(pixels,0,0)
-            const escala=Math.min(29/canvas.width,23/canvas.height)
-            const w=canvas.width*escala,h=canvas.height*escala
-            doc.addImage(canvas.toDataURL('image/png'),'PNG',margem,12,w,h)
-          }catch(e){console.warn('Logo nao carregada no PDF',e)}
+          if (dimensoesLogo) {
+            const escala = Math.min(29/dimensoesLogo.largura,23/dimensoesLogo.altura)
+            const w = dimensoesLogo.largura * escala
+            const h = dimensoesLogo.altura * escala
+            doc.addImage(logo,'PNG',margem,12,w,h,'logo-central-truck')
+          }
           doc.setFont('helvetica','bold')
           doc.setFontSize(16)
           doc.setTextColor(16,157,113)
