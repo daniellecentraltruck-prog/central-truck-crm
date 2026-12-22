@@ -2963,6 +2963,43 @@ async function excluirAtendimento(id) {
     }
     const [mostrarCustos,setMostrarCustos] = useState(false)
     const [osExpandidas,setOsExpandidas] = useState({})
+    const [pdfsSalvos, setPdfsSalvos] = useState({})
+    const [mensagemPdf, setMensagemPdf] = useState({})
+    const pdfsEmProcessamento = React.useRef(new Set())
+    const anexosOS = supabase.storage.from('orcamento-anexos')
+
+    const pastaPdfOS = (item) => 'ordens-servico/' + item.id
+
+    async function consultarPdfSalvo(item) {
+      const { data, error } = await anexosOS.list(pastaPdfOS(item), {
+        limit: 1,
+        sortBy: { column: 'name', order: 'desc' }
+      })
+      if (error) {
+        setMensagemPdf(atuais => ({...atuais, [item.id]: 'Não foi possível consultar o PDF salvo.'}))
+        return
+      }
+      const nome = data?.[0]?.name
+      if (nome) {
+        setPdfsSalvos(atuais => atuais[item.id] && atuais[item.id] >= nome
+          ? atuais
+          : {...atuais, [item.id]: nome})
+      }
+    }
+
+    async function baixarPdfSalvo(item, nome) {
+      const { data, error } = await anexosOS.download(pastaPdfOS(item) + '/' + nome)
+      if (error) {
+        setMensagemPdf(atuais => ({...atuais, [item.id]: 'Não foi possível baixar o PDF salvo. Tente novamente.'}))
+        return
+      }
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = nome
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
     function custoTotalOS(item) {
       let total=0,identificados=0,naoIdentificados=[]
       for(const linha of String(item.pecas||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean)) {
@@ -3020,7 +3057,8 @@ async function excluirAtendimento(id) {
       await atualizarOS()
     }
 
-    async function imprimirPedido(item, baixar=false) {
+    async function imprimirPedido(item, formato='imprimir') {
+      const baixar = formato !== 'imprimir'
       const cliente=empresas.find(e=>String(e.id)===String(item.empresa_id))||{}
       const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
       const agora = new Date()
@@ -3031,8 +3069,10 @@ async function excluirAtendimento(id) {
       const nome=cliente.nome_fantasia||cliente.razao_social||cliente.nome||'Cliente cadastrado'
       let logo=new URL(LOGO,window.location.href).href
       let dimensoesLogo
-      const tamanhoMarca = 112
-      const opacidadeMarca = 0.18
+      let imagemMarcaDagua
+      const tamanhoMarca = 104
+      const opacidadeMarca = 0.19
+      const corMarcaDagua = [94,132,119]
       const corMarca = [16,157,113]
       try {
         const imagem=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=logo})
@@ -3049,6 +3089,10 @@ async function excluirAtendimento(id) {
         ctx.putImageData(pixels,0,0)
         logo=canvas.toDataURL('image/png')
         dimensoesLogo = { largura: canvas.width, altura: canvas.height }
+        ctx.globalCompositeOperation = 'source-in'
+        ctx.fillStyle = 'rgb(' + corMarcaDagua.join(',') + ')'
+        ctx.fillRect(0,0,canvas.width,canvas.height)
+        imagemMarcaDagua = canvas.toDataURL('image/png')
       } catch(e){console.warn('Logo original mantida',e)}
       const moeda=n=>dinheiro(Number(n)||0)
       const campo=(titulo,valor)=>'<div class="campo"><small>'+esc(titulo)+'</small><strong>'+esc(valor||'—')+'</strong></div>'
@@ -3085,8 +3129,8 @@ async function excluirAtendimento(id) {
       .acoes{margin:12px 0;display:flex;gap:8px}.acoes button{padding:10px 16px;background:#222;color:white;border:0;border-radius:5px;cursor:pointer}
       @media print{.acoes{display:none!important}body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}header,h3,th{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}tr,section{break-inside:avoid}header{break-inside:avoid}}
       </style></head><body>
-      ${dimensoesLogo
-        ? '<img class="marca-dagua" src="' + esc(logo) + '" alt="" aria-hidden="true">'
+      ${imagemMarcaDagua
+        ? '<img class="marca-dagua" src="' + esc(imagemMarcaDagua) + '" alt="" aria-hidden="true">'
         : '<div class="marca-dagua marca-dagua-texto" aria-hidden="true">CENTRAL TRUCK SERVICE</div>'}
       <div class="pedido-conteudo">
       <div class="acoes"><button onclick="window.print()">Salvar PDF / Imprimir</button><span style="font:12px Arial;color:#444;margin-left:12px">Na impressão, escolha Destino: Salvar como PDF.</span></div>
@@ -3128,15 +3172,15 @@ async function excluirAtendimento(id) {
             doc.saveGraphicsState()
             try {
               doc.setGState(new doc.GState({ opacity: opacidadeMarca }))
-              if (dimensoesLogo) {
+              if (imagemMarcaDagua) {
                 const escala = tamanhoMarca / Math.max(dimensoesLogo.largura, dimensoesLogo.altura)
                 const w = dimensoesLogo.largura * escala
                 const h = dimensoesLogo.altura * escala
-                doc.addImage(logo,'PNG',(larguraPagina-w)/2,(alturaPagina-h)/2,w,h,'logo-central-truck')
+                doc.addImage(imagemMarcaDagua,'PNG',(larguraPagina-w)/2,(alturaPagina-h)/2,w,h,'marca-dagua-central-truck')
               } else {
                 doc.setFont('helvetica','bold')
                 doc.setFontSize(27)
-                doc.setTextColor(51,66,62)
+                doc.setTextColor(...corMarcaDagua)
                 doc.text('CENTRAL TRUCK SERVICE',larguraPagina/2,alturaPagina/2,{align:'center'})
               }
             } finally {
@@ -3216,9 +3260,21 @@ async function excluirAtendimento(id) {
           texto('Responsavel Central Truck',margem,y+5,8)
           texto('Cliente / Responsavel',119,y+5,8)
           const nomePdf = nomeArquivo + '.pdf'
-          doc.save(nomePdf)
-          setMensagem('PDF gerado: ' + nomePdf)
-        }catch(e){console.error(e);setMensagem('Erro ao baixar PDF: '+(e.message||e))}
+          if (formato === 'salvar') {
+            const { error } = await anexosOS.upload(pastaPdfOS(item) + '/' + nomePdf, doc.output('blob'), {
+              contentType: 'application/pdf'
+            })
+            if (error) throw error
+            setPdfsSalvos(atuais => ({...atuais, [item.id]: nomePdf}))
+          } else {
+            doc.save(nomePdf)
+            setMensagem('PDF gerado: ' + nomePdf)
+          }
+        }catch(e){
+          if (formato === 'salvar') throw e
+          console.error(e)
+          setMensagem('Erro ao baixar PDF: '+(e.message||e))
+        }
         return
       }
       const janela=window.open('','_blank')
@@ -3249,6 +3305,20 @@ async function excluirAtendimento(id) {
       }
       janela.focus()
     }
+    async function salvarPdfOS(item) {
+      if (pdfsEmProcessamento.current.has(item.id)) return
+      pdfsEmProcessamento.current.add(item.id)
+      setMensagemPdf(atuais => ({...atuais, [item.id]: 'Salvando PDF na OS...'}))
+      try {
+        await imprimirPedido(item,'salvar')
+        setMensagemPdf(atuais => ({...atuais, [item.id]: 'PDF salvo na OS.'}))
+      } catch {
+        setMensagemPdf(atuais => ({...atuais, [item.id]: 'Não foi possível salvar o PDF na OS. Tente novamente.'}))
+      } finally {
+        pdfsEmProcessamento.current.delete(item.id)
+      }
+    }
+
     function editar(item) {
       setEditando(item.id)
       setForm({numero_os:item.numero_os||'',empresa_id:String(item.empresa_id||''),servicos:item.servicos||'',pecas:item.pecas||'',produto:item.produto||'',valor_produto:String(totalProdutosOS(item)),valor:String(item.valor??''),forma_pagamento:item.forma_pagamento||''})
@@ -3332,7 +3402,10 @@ async function excluirAtendimento(id) {
             <tr>
               <td><strong>{cliente?.nome_fantasia||cliente?.razao_social||cliente?.nome||'Cliente cadastrado'}</strong></td>
               <td>{item.numero_os}</td>
-              <td><button type="button" style={{background:"#555b63",color:"#fff",border:"1px solid #737b83",borderRadius:8,padding:"9px 12px"}} onClick={()=>setOsExpandidas(v=>({...v,[item.id]:!v[item.id]}))}>{aberta?'Ocultar detalhes':'Visualizar detalhes'}</button></td>
+              <td><button type="button" style={{background:"#555b63",color:"#fff",border:"1px solid #737b83",borderRadius:8,padding:"9px 12px"}} onClick={()=>{
+                setOsExpandidas(v=>({...v,[item.id]:!v[item.id]}))
+                if (!aberta) consultarPdfSalvo(item)
+              }}>{aberta?'Ocultar detalhes':'Visualizar detalhes'}</button></td>
             </tr>
             {aberta&&<tr><td colSpan={3}><div className="panel" style={{padding:16,margin:"6px 0 14px"}}>
               <div className="form-grid">
@@ -3346,8 +3419,12 @@ async function excluirAtendimento(id) {
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:12}}>
                 <button type="button" className="btn-editar" onClick={()=>editar(item)}>Editar</button>
                 <button type="button" style={{background:"#555b63",color:"#fff",border:"1px solid #737b83",borderRadius:8,padding:"9px 12px"}} onClick={()=>imprimirPedido(item)}>Visualizar pedido</button>
-                <button type="button" onClick={()=>imprimirPedido(item,true)}>⬇ Baixar PDF</button><button type="button" onClick={()=>imprimirPedido(item)}>Imprimir</button>
+                <button type="button" onClick={()=>imprimirPedido(item,'pdf')}>⬇ Baixar PDF</button>
+                <button type="button" onClick={()=>imprimirPedido(item)}>Imprimir</button>
+                <button type="button" disabled={pdfsEmProcessamento.current.has(item.id)} onClick={()=>salvarPdfOS(item)}>Salvar PDF na OS</button>
+                {pdfsSalvos[item.id] && <button type="button" onClick={()=>baixarPdfSalvo(item,pdfsSalvos[item.id])}>Baixar PDF salvo</button>}
               </div>
+              {mensagemPdf[item.id] && <p role="status" style={{marginTop:8}}>{mensagemPdf[item.id]}</p>}
             </div></td></tr>}
           </React.Fragment>})}{!registrosFiltrados.length&&<tr><td colSpan={3}>Nenhuma OS encontrada para os filtros selecionados.</td></tr>}</tbody></table>}
       </section>
