@@ -3028,7 +3028,8 @@ async function excluirAtendimento(id) {
       let logo=new URL(LOGO,window.location.href).href
       let dimensoesLogo
       const tamanhoMarca = 112
-      const opacidadeMarca = 0.10
+      const opacidadeMarca = 0.18
+      const corMarca = [16,157,113]
       try {
         const imagem=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=logo})
         const canvas=document.createElement('canvas')
@@ -3066,7 +3067,7 @@ async function excluirAtendimento(id) {
       header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:15px 19px;background:#111;color:#fff;border:0;border-radius:3px;min-height:105px}
       header img{width:180px;height:77px;object-fit:contain;object-position:center;filter:grayscale(1) brightness(0) invert(1);flex-shrink:0}
       header .empresa{text-align:right;flex:1;border-left:1px solid #999;padding-left:16px}
-      header .empresa b{font-size:17px;color:#fff;letter-spacing:.25px}
+      header .empresa b{font-size:17px;color:rgb(${corMarca.join(",")});letter-spacing:.25px;white-space:nowrap}
       header .empresa p{margin:3px 0;color:#f1f1f1;font-size:10px}
       h1{font-size:20px;color:#111;margin:17px 0 3px;padding-left:10px;border-left:5px solid #222;letter-spacing:.2px}
       h2{font-size:10px;margin:0 0 13px;color:#444;font-weight:normal;padding-left:15px}
@@ -3160,18 +3161,15 @@ async function excluirAtendimento(id) {
             const h = dimensoesLogo.altura * escala
             doc.addImage(logo,'PNG',margem,12,w,h,'logo-central-truck')
           }
+          const xCabecalho = margem+34
           doc.setFont('helvetica','bold')
           doc.setFontSize(16)
-          doc.setTextColor(16,157,113)
-          doc.text('CENTRAL',margem+34,20)
-          doc.setTextColor(20,119,178)
-          doc.text('TRUCK',margem+66,20)
-          doc.setFontSize(10)
-          doc.setTextColor(48,58,65)
-          doc.text('SERVICE',margem+35,27)
+          doc.setTextColor(...corMarca)
+          doc.text('CENTRAL TRUCK SERVICE',xCabecalho,22)
           doc.setFont('helvetica','normal')
           doc.setFontSize(10)
-          doc.text('Pedido de Venda / Ordem de Servico',margem+34,33)
+          doc.setTextColor(48,58,65)
+          doc.text('Pedido de Venda / Ordem de Serviço',xCabecalho,30)
           doc.setDrawColor(16,157,113)
           doc.setLineWidth(.45)
           doc.line(margem,39,pageW-margem,39)
