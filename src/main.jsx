@@ -3008,18 +3008,14 @@ async function excluirAtendimento(id) {
       const campo=(titulo,valor)=>'<div class="campo"><small>'+esc(titulo)+'</small><strong>'+esc(valor||'—')+'</strong></div>'
       const pecasAtualizadas=precificarPecasOS(item)
       const linhas=pecasAtualizadas.map(p=>p.linha)
-      let somaIdentificada=0,linhasComValor=0
       const linhasTabela=linhas.map((l,indice)=>{
         const match=l.match(/^\s*(\d+(?:[.,]\d+)?)\s*x\s+(.+?)\s*[—–-]\s*R\$\s*([\d.,]+)\s*$/i)
         if(!match)return '<tr><td>—</td><td>'+esc(l)+'</td><td class="num">A conferir</td></tr>'
         const quantidade=match[1],descricao=match[2],valor=pecasAtualizadas[indice].valor
         if(!Number.isFinite(valor))return '<tr><td>'+esc(quantidade)+'</td><td>'+esc(descricao)+'</td><td class="num">A conferir</td></tr>'
-        somaIdentificada+=valor;linhasComValor++
         return '<tr><td>'+esc(quantidade)+'</td><td>'+esc(descricao)+'</td><td class="num">'+esc(moeda(valor))+'</td></tr>'
       }).join('')
-      const valorRegistrado=Number(item.valor_produto)||0
-      const totalProdutos=totalProdutosOS(item)
-      const somaCompleta=linhas.length>0&&precificarPecasOS(item).every(p=>p.valor!==null)
+      const somaCompleta=linhas.length>0&&pecasAtualizadas.every(p=>p.valor!==null)
       const valorOS=Number(item.valor)||0
       const html=`<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Pedido de Venda - OS ${esc(item.numero_os)}</title><style>
       @page{size:A4;margin:10mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#171717;font-size:10px;line-height:1.35}
@@ -3035,11 +3031,10 @@ async function excluirAtendimento(id) {
       small{display:block;font-size:8px;text-transform:uppercase;color:#555;margin-bottom:3px}.campo strong{font-size:10px;font-weight:700}
       .descricao{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;padding:5px 3px}
       table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#292929;color:#fff;text-align:left;padding:8px}td{padding:7px 8px;border-bottom:1px solid #d4d4d4;vertical-align:top;overflow-wrap:anywhere}th:first-child,td:first-child{width:48px}th:last-child,td:last-child{width:115px}.num{text-align:right}
-      tbody tr:nth-child(even){background:#f5f5f5}tfoot td{font-weight:bold;background:#e8e8e8;border-top:2px solid #444}
-      .resumo{margin-top:13px;border:1px solid #bbb;border-radius:3px;overflow:hidden}.resumo .linha{display:flex;justify-content:space-between;gap:20px;padding:8px 12px;border-bottom:1px solid #ddd}.resumo .linha:last-child{border-bottom:0}.resumo .destaque{font-size:16px;font-weight:bold;background:#e4e4e4;color:#111}
+      tbody tr:nth-child(even){background:#f5f5f5}
       .nota{font-size:9px;color:#555;margin:7px 0 0}footer{margin-top:28px;display:flex;gap:32px}footer div{flex:1;text-align:center;border-top:1px solid #777;padding-top:7px;color:#555}
       .acoes{margin:12px 0;display:flex;gap:8px}.acoes button{padding:10px 16px;background:#222;color:white;border:0;border-radius:5px;cursor:pointer}
-      @media print{.acoes{display:none!important}body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}header,h3,th,tfoot td,.resumo .destaque{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}tr,section{break-inside:avoid}header{break-inside:avoid}}
+      @media print{.acoes{display:none!important}body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}header,h3,th{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}tr,section{break-inside:avoid}header{break-inside:avoid}}
       </style></head><body>
       <div class="acoes"><button onclick="window.print()">Salvar PDF / Imprimir</button><span style="font:12px Arial;color:#444;margin-left:12px">Na impressão, escolha Destino: Salvar como PDF.</span></div>
       <header><img src="${esc(logo)}" alt="Logo Central Truck"><div class="empresa"><b>CENTRAL TRUCK SERVICE</b><p>Oficina especializada em linha diesel</p><p>Contagem - MG</p><p>WhatsApp: (31) 97525-5079</p></div></header>
@@ -3052,15 +3047,14 @@ async function excluirAtendimento(id) {
       <section><h3>RELAÇÃO DE PRODUTOS E PEÇAS</h3>
       <table><thead><tr><th>Qtd.</th><th>Descrição</th><th class="num">Valor total</th></tr></thead>
       <tbody>${linhasTabela||'<tr><td colspan="3">Nenhuma peça informada</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="2">TOTAL DOS PRODUTOS E PEÇAS</td><td class="num">${esc(moeda(totalProdutos))}</td></tr></tfoot></table>
-      ${!somaCompleta&&linhas.length?'<p class="nota">Algumas peças não possuem valor individual identificado. Confira o total informado no cadastro antes de finalizar.</p>':''}
+      </table>
+      ${!somaCompleta&&linhas.length?'<p class="nota">Algumas peças não possuem valor individual identificado.</p>':''}
       </section>
-      ${item.produto&&!linhas.some(l=>l.toLowerCase().includes(String(item.produto).toLowerCase()))?'<p class="nota">Produto de referência no cadastro: '+esc(item.produto)+'. Não somado novamente para evitar duplicidade.</p>':''}
-      <h3>CONDIÇÕES COMERCIAIS</h3><div class="grade">${campo('Forma de pagamento',item.forma_pagamento)}${campo('Data do cadastro',data)}</div>
-      <div class="resumo"><div class="linha"><span>Total dos produtos e peças</span><strong>${esc(moeda(totalProdutos))}</strong></div>
-      ${valorOS>0?'<div class="linha"><span>Valor adicional informado na OS (serviços/outros)</span><strong>'+esc(moeda(valorOS))+'</strong></div>':''}
-      <div class="linha destaque"><span>TOTAL DO PEDIDO</span><span>${esc(moeda(totalProdutos+valorOS))}</span></div></div>
-      <p class="nota">Total calculado a partir dos valores das peças identificadas e do valor adicional informado na OS. Confira os dados antes de faturar.</p>
+      ${item.produto&&!linhas.some(l=>l.toLowerCase().includes(String(item.produto).toLowerCase()))?'<p class="nota">Produto de referência no cadastro: '+esc(item.produto)+'</p>':''}
+      <h3>CONDIÇÕES COMERCIAIS</h3><div class="grade">
+      ${campo('Forma de pagamento',item.forma_pagamento)}${campo('Data do cadastro',data)}
+      ${valorOS>0?campo('Valor adicional informado na OS (serviços/outros)',moeda(valorOS)):''}
+      </div>
       <footer><div>Responsável Central Truck</div><div>Cliente / Responsável</div></footer>
       </body></html>`
       if(baixar){
@@ -3156,14 +3150,7 @@ async function excluirAtendimento(id) {
             linha('PECAS',item.pecas||'Nenhuma peca informada')
           }
           y+=5
-          linha('TOTAL DOS PRODUTOS',moeda(totalProdutosOS(item)))
           if(Number(item.valor)>0)linha('SERVICOS / VALOR ADICIONAL',moeda(Number(item.valor)))
-          novaPagina(20)
-          doc.setFillColor(231,241,237)
-          doc.rect(margem,y-5,largura,13,'F')
-          texto('TOTAL DO PEDIDO',margem+3,y+3,12,true)
-          texto(moeda(totalProdutosOS(item)+(Number(item.valor)||0)),142,y+3,12,true)
-          y+=20
           linha('FORMA DE PAGAMENTO',item.forma_pagamento||'Nao informada')
           y+=20
           novaPagina(20)
