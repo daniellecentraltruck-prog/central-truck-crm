@@ -439,6 +439,9 @@ function App() {
   URL.revokeObjectURL(url)
 }
 
+const normalizarCnpj = (valor) => String(valor ?? '').trim().replace(/[.\/\s-]/g, '').toUpperCase()
+const formatoCnpjValido = (cnpj) => /^[A-Z0-9]{12}[0-9]{2}$/.test(cnpj)
+
 function Empresas() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const formularioEmpresaRef = React.useRef(null)
@@ -468,45 +471,75 @@ function Empresas() {
 
   const [consultandoCnpj, setConsultandoCnpj] = useState(false)
   const [retornoCnpj, setRetornoCnpj] = useState('')
-  const consultaCnpjRef = React.useRef(0)
+  const consultaCnpjRef = React.useRef(null)
 
-  async function consultarCnpj(cnpjInformado = form.cnpj) {
-    const cnpj = String(cnpjInformado || '').replace(/\\D/g, '')
-    if (cnpj.length !== 14) {
-      setRetornoCnpj('Informe um CNPJ com 14 dígitos para consultar.')
+  useEffect(() => () => consultaCnpjRef.current?.abort(), [])
+
+  function cancelarConsultaCnpj() {
+    consultaCnpjRef.current?.abort()
+    consultaCnpjRef.current = null
+    setConsultandoCnpj(false)
+    setRetornoCnpj('')
+  }
+
+  async function consultarCnpj() {
+    if (consultaCnpjRef.current) return
+
+    const cnpj = normalizarCnpj(form.cnpj)
+    if (!formatoCnpjValido(cnpj)) {
+      setRetornoCnpj('Informe um CNPJ com 14 caracteres e os dois últimos dígitos numéricos.')
       return
     }
-    const numeroConsulta = ++consultaCnpjRef.current
+
+    const consulta = new AbortController()
+    consultaCnpjRef.current = consulta
+    const prazo = setTimeout(() => consulta.abort(), 8000)
     setConsultandoCnpj(true)
     setRetornoCnpj('Consultando dados públicos do CNPJ...')
+    let erroConsulta = 'Consulta indisponível no momento. Tente novamente ou preencha manualmente.'
+
     try {
-      // BrasilAPI disponibiliza dados cadastrais públicos provenientes de fontes oficiais.
-      const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`)
-      if (!resposta.ok) throw new Error(resposta.status === 404 ? 'CNPJ não encontrado.' : 'Consulta indisponível no momento.')
+      const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { signal: consulta.signal })
+      if (!resposta.ok) {
+        if (resposta.status === 400) erroConsulta = 'CNPJ inválido. Confira o número informado.'
+        if (resposta.status === 404) erroConsulta = 'CNPJ não encontrado na base pública. Confira o número informado.'
+        throw new Error(erroConsulta)
+      }
+
       const dados = await resposta.json()
-      if (numeroConsulta !== consultaCnpjRef.current) return
+      if (consultaCnpjRef.current !== consulta) return
+      if (!dados?.razao_social || normalizarCnpj(dados.cnpj) !== cnpj) throw new Error(erroConsulta)
+
+      const telefone = [dados.ddd_telefone_1, dados.ddd_telefone_2].find(valor => String(valor ?? '').trim())
       setForm(atual => {
-        if (String(atual.cnpj || '').replace(/\\D/g, '') !== cnpj) return atual
-        const telefone = [dados.ddd_telefone_1, dados.ddd_telefone_2].find(Boolean) || ''
+        if (normalizarCnpj(atual.cnpj) !== cnpj) return atual
         return {
           ...atual,
-          nome: atual.nome || dados.razao_social || '',
+          nome: atual.nome || dados.razao_social,
           nome_fantasia: atual.nome_fantasia || dados.nome_fantasia || '',
           cidade: atual.cidade || dados.municipio || '',
-          estado: !atual.estado || atual.estado === 'MG' ? (dados.uf || atual.estado) : atual.estado,
-          telefone: atual.telefone || telefone,
+          estado: !atual.estado || (!empresaEditando && atual.estado === 'MG') ? (dados.uf || atual.estado) : atual.estado,
+          telefone: atual.telefone || String(telefone ?? '').trim(),
           email: atual.email || dados.email || ''
         }
       })
-      setRetornoCnpj('Dados encontrados. Confira as informações e clique em Salvar Empresa para concluir o cadastro.')
-    } catch (erro) {
-      if (numeroConsulta === consultaCnpjRef.current) setRetornoCnpj(erro.message || 'Não foi possível consultar. Preencha manualmente.')
+      setRetornoCnpj('Dados públicos da Receita Federal, consultados via BrasilAPI. Confira antes de salvar.')
+    } catch {
+      if (consultaCnpjRef.current === consulta && !consulta.signal.aborted) setRetornoCnpj(erroConsulta)
+      if (consultaCnpjRef.current === consulta && consulta.signal.aborted) {
+        setRetornoCnpj('A consulta demorou mais que o esperado. Tente novamente ou preencha manualmente.')
+      }
     } finally {
-      if (numeroConsulta === consultaCnpjRef.current) setConsultandoCnpj(false)
+      clearTimeout(prazo)
+      if (consultaCnpjRef.current === consulta) {
+        consultaCnpjRef.current = null
+        setConsultandoCnpj(false)
+      }
     }
   }
 
   function limparCadastro() {
+    cancelarConsultaCnpj()
     sessionStorage.removeItem('empresa_rascunho')
     sessionStorage.removeItem('centraltruck_empresa_em_edicao')
     setEmpresaEditando(null)
@@ -545,6 +578,7 @@ function Empresas() {
     }))
   }
 function editarEmpresa(empresa) {
+  cancelarConsultaCnpj()
   setEmpresaEditando(empresa)
 
   setForm({
@@ -670,6 +704,7 @@ const { error } = resultado
       return
     }
 
+    cancelarConsultaCnpj()
     setMensagem(empresaEditando ? 'Empresa atualizada com sucesso!' : 'Empresa cadastrada com sucesso!')
     sessionStorage.removeItem('empresa_rascunho')
 
@@ -766,17 +801,17 @@ const { error } = resultado
                   name="cnpj"
                   value={form.cnpj}
                   onChange={(e) => {
-                    consultaCnpjRef.current += 1
-                    setRetornoCnpj('')
+                    cancelarConsultaCnpj()
                     alterarCampo(e)
                   }}
                   onBlur={() => {
-                    if (!empresaEditando && form.cnpj.replace(/\\D/g, '').length === 14 && !form.nome) consultarCnpj()
+                    if (!empresaEditando && !form.nome && formatoCnpjValido(normalizarCnpj(form.cnpj))) consultarCnpj()
                   }}
                   placeholder="00.000.000/0000-00"
-                  inputMode="numeric"
+                  autoCapitalize="characters"
+                  spellCheck={false}
                 />
-                <button type="button" onClick={() => consultarCnpj()} disabled={consultandoCnpj} style={{marginTop:8}}>
+                <button type="button" onClick={consultarCnpj} disabled={consultandoCnpj} style={{marginTop:8}}>
                   {consultandoCnpj ? 'Consultando...' : 'Buscar dados pelo CNPJ'}
                 </button>
                 {retornoCnpj && <small role="status" style={{display:'block', marginTop:6}}>{retornoCnpj}</small>}
